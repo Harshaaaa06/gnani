@@ -2,6 +2,7 @@ import os
 import json
 import sqlite3
 from datetime import datetime, timezone
+
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -51,6 +52,12 @@ def init_db():
     conn.close()
 
 
+# IMPORTANT:
+# Initialize the database when the Flask application starts.
+# This works when Render starts the app using Gunicorn.
+init_db()
+
+
 # =========================================================
 # BASIC ROUTES
 # =========================================================
@@ -62,6 +69,7 @@ def home():
         "status": "ok",
         "endpoint": "/post-call",
         "records_endpoint": "/records",
+        "health_endpoint": "/health",
         "method": "POST"
     })
 
@@ -83,16 +91,41 @@ def post_call():
     # Read incoming JSON
     payload = request.get_json(silent=True)
 
+    # If JSON was not received, capture the raw request body
     if payload is None:
         payload = request.get_data(as_text=True)
 
-    print("\n========== POST-CALL DATA ==========", flush=True)
-    print("Content-Type:", request.headers.get("Content-Type"), flush=True)
-    print(json.dumps(payload, indent=2, default=str), flush=True)
-    print("====================================\n", flush=True)
+    received_at = datetime.now(timezone.utc).isoformat()
+    content_type = request.headers.get("Content-Type")
 
     # -----------------------------------------------------
-    # Make sure we received a JSON object
+    # LOG COMPLETE PAYLOAD
+    # -----------------------------------------------------
+
+    print("\n", flush=True)
+    print("========== POST-CALL WEBHOOK RECEIVED ==========", flush=True)
+    print(f"Received at: {received_at}", flush=True)
+    print(f"Content-Type: {content_type}", flush=True)
+    print("Payload:", flush=True)
+
+    if isinstance(payload, (dict, list)):
+        print(
+            json.dumps(
+                payload,
+                indent=2,
+                ensure_ascii=False,
+                default=str
+            ),
+            flush=True
+        )
+    else:
+        print(payload, flush=True)
+
+    print("================================================", flush=True)
+    print("\n", flush=True)
+
+    # -----------------------------------------------------
+    # VALIDATE JSON
     # -----------------------------------------------------
 
     if not isinstance(payload, dict):
@@ -102,7 +135,7 @@ def post_call():
         }), 400
 
     # -----------------------------------------------------
-    # Get call ID
+    # GET CALL UID
     # -----------------------------------------------------
 
     call_uid = (
@@ -112,44 +145,67 @@ def post_call():
     )
 
     # -----------------------------------------------------
-    # Get post-call extraction
+    # GET POST-CALL EXTRACTION
     # -----------------------------------------------------
 
-    extraction = payload.get("post_call_extraction_v2", {})
+    extraction = payload.get(
+        "post_call_extraction_v2",
+        {}
+    )
 
     if not isinstance(extraction, dict):
         extraction = {}
 
     # -----------------------------------------------------
-    # Extract fields
+    # EXTRACT FIELDS
     # -----------------------------------------------------
 
     disposition = extraction.get("DISPOSITION")
 
-    promised_amount = extraction.get("PROMISED_AMOUNT")
+    promised_amount = extraction.get(
+        "PROMISED_AMOUNT"
+    )
 
-    promised_date = extraction.get("PROMISED_DATE")
+    promised_date = extraction.get(
+        "PROMISED_DATE"
+    )
 
-    escalation_required = extraction.get("ESCALATION_REQUIRED", False)
+    escalation_required = extraction.get(
+        "ESCALATION_REQUIRED",
+        False
+    )
 
-    escalation_reason = extraction.get("ESCALATION_REASON")
+    escalation_reason = extraction.get(
+        "ESCALATION_REASON"
+    )
 
-    callback_requested = extraction.get("CALLBACK_REQUESTED", False)
+    callback_requested = extraction.get(
+        "CALLBACK_REQUESTED",
+        False
+    )
 
-    callback_datetime = extraction.get("CALLBACK_DATETIME")
+    callback_datetime = extraction.get(
+        "CALLBACK_DATETIME"
+    )
 
-    language = extraction.get("LANGUAGE")
+    language = extraction.get(
+        "LANGUAGE"
+    )
 
-    primary_intent = extraction.get("PRIMARY_INTENT")
+    primary_intent = extraction.get(
+        "PRIMARY_INTENT"
+    )
 
-    payment_method = extraction.get("PAYMENT_METHOD")
+    payment_method = extraction.get(
+        "PAYMENT_METHOD"
+    )
 
-    customer_sentiment = extraction.get("CUSTOMER_SENTIMENT")
-
-    received_at = datetime.now(timezone.utc).isoformat()
+    customer_sentiment = extraction.get(
+        "CUSTOMER_SENTIMENT"
+    )
 
     # -----------------------------------------------------
-    # Save to SQLite
+    # SAVE TO SQLITE
     # -----------------------------------------------------
 
     conn = get_db()
@@ -186,28 +242,59 @@ def post_call():
         primary_intent,
         payment_method,
         customer_sentiment,
-        json.dumps(payload, default=str)
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            default=str
+        )
     ))
 
     conn.commit()
     conn.close()
 
     # -----------------------------------------------------
-    # Log what was saved
+    # LOG SAVED EXTRACTION
     # -----------------------------------------------------
 
     print("\n========== EXTRACTION SAVED ==========", flush=True)
-    print("Call UID:", call_uid, flush=True)
-    print("Disposition:", disposition, flush=True)
-    print("Promised Amount:", promised_amount, flush=True)
-    print("Promised Date:", promised_date, flush=True)
-    print("Escalation Required:", escalation_required, flush=True)
-    print("Callback Requested:", callback_requested, flush=True)
-    print("Language:", language, flush=True)
-    print("Primary Intent:", primary_intent, flush=True)
-    print("Payment Method:", payment_method, flush=True)
-    print("Customer Sentiment:", customer_sentiment, flush=True)
+    print(f"Call UID: {call_uid}", flush=True)
+    print(f"Disposition: {disposition}", flush=True)
+    print(f"Promised Amount: {promised_amount}", flush=True)
+    print(f"Promised Date: {promised_date}", flush=True)
+    print(
+        f"Escalation Required: {escalation_required}",
+        flush=True
+    )
+    print(
+        f"Escalation Reason: {escalation_reason}",
+        flush=True
+    )
+    print(
+        f"Callback Requested: {callback_requested}",
+        flush=True
+    )
+    print(
+        f"Callback Datetime: {callback_datetime}",
+        flush=True
+    )
+    print(f"Language: {language}", flush=True)
+    print(
+        f"Primary Intent: {primary_intent}",
+        flush=True
+    )
+    print(
+        f"Payment Method: {payment_method}",
+        flush=True
+    )
+    print(
+        f"Customer Sentiment: {customer_sentiment}",
+        flush=True
+    )
     print("======================================\n", flush=True)
+
+    # -----------------------------------------------------
+    # RESPONSE
+    # -----------------------------------------------------
 
     return jsonify({
         "success": True,
@@ -259,9 +346,13 @@ def records():
             "disposition": row["disposition"],
             "promised_amount": row["promised_amount"],
             "promised_date": row["promised_date"],
-            "escalation_required": bool(row["escalation_required"]),
+            "escalation_required": bool(
+                row["escalation_required"]
+            ),
             "escalation_reason": row["escalation_reason"],
-            "callback_requested": bool(row["callback_requested"]),
+            "callback_requested": bool(
+                row["callback_requested"]
+            ),
             "callback_datetime": row["callback_datetime"],
             "language": row["language"],
             "primary_intent": row["primary_intent"],
@@ -281,9 +372,13 @@ def records():
 # =========================================================
 
 if __name__ == "__main__":
-    init_db()
 
-    port = int(os.environ.get("PORT", "10000"))
+    port = int(
+        os.environ.get(
+            "PORT",
+            "10000"
+        )
+    )
 
     app.run(
         host="0.0.0.0",
