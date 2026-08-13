@@ -30,9 +30,11 @@ def post_call():
         "payload": payload,
     }
 
-    # The payload is printed to the service logs so it can be inspected
-    # during testing. This starter intentionally does not persist data.
-    print("POST_CALL_RECEIVED", event, flush=True)
+    print("\n========== POST-CALL DATA ==========", flush=True)
+    print("Content-Type:", event["content_type"], flush=True)
+    print("Payload:", flush=True)
+    print(event["payload"], flush=True)
+    print("====================================\n", flush=True)
 
     return jsonify({
         "success": True,
